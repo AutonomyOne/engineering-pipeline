@@ -49,7 +49,8 @@ jobs:
   promote:
     uses: AutonomyOne/engineering-pipeline/.github/workflows/promote.yml@<full-commit-sha> # vX.Y.Z
     with:
-      pr: ${{ inputs.pr }}
+      # A workflow_dispatch number input arrives as a string.
+      pr: ${{ fromJSON(inputs.pr) }}
     secrets:
       app-id: ${{ secrets.APP_ID }}
       app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
