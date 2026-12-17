@@ -14,7 +14,7 @@ A called workflow fetches its own scripts at the same commit, so one pin covers 
 
 ## Reusable workflows
 
-All run on `ubuntu-24.04`. The caller's job must grant at least the permissions listed.
+All run on `ubuntu-26.04`. The caller's job must grant at least the permissions listed.
 
 ### `promote.yml`
 
@@ -151,7 +151,7 @@ Fails unless the pull request body has a `## <section-title>` section with a `- 
 ```yaml
 jobs:
   lint-and-test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: AutonomyOne/engineering-pipeline/actions/checkout@<full-commit-sha> # vX.Y.Z
       - uses: AutonomyOne/engineering-pipeline/actions/pr-title@<full-commit-sha> # vX.Y.Z

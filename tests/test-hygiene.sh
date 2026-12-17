@@ -56,12 +56,12 @@ fi
 # --- Reusable workflows: runner and Node ------------------------------------
 bad_runner=""
 for file in .github/workflows/promote.yml .github/workflows/promote-trigger.yml .github/workflows/release.yml .github/workflows/selftest.yml; do
-  grep -Eq '^[[:space:]]+runs-on: ubuntu-24\.04$' "$file" || bad_runner="$bad_runner $file"
+  grep -Eq '^[[:space:]]+runs-on: ubuntu-26\.04$' "$file" || bad_runner="$bad_runner $file"
 done
 if [ -z "$bad_runner" ]; then
-  pass "reusable workflows run on ubuntu-24.04"
+  pass "reusable workflows run on ubuntu-26.04"
 else
-  fail "reusable workflows run on ubuntu-24.04" "$bad_runner"
+  fail "reusable workflows run on ubuntu-26.04" "$bad_runner"
 fi
 
 if grep -Eq '^[[:space:]]+default: "26"$' .github/workflows/release.yml; then
