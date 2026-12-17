@@ -1,0 +1,69 @@
+name: Promote
+
+# Reusable. Merges a promotion pull request (dev -> staging or staging -> main)
+# by fast-forward with scripts/promote.sh.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        description: Promotion pull request number.
+        type: number
+        required: true
+      required-check:
+        description: Name of the check that must have passed on the commit.
+        type: string
+        default: lint-and-test
+    secrets:
+      app-id:
+        description: App id of the GitHub App that pushes the promotion.
+        required: true
+      app-private-key:
+        description: Private key of that GitHub App.
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+
+      - name: Fetch the pipeline at the called commit
+        env:
+          PIPELINE_REPOSITORY: ${{ job.workflow_repository }}
+          PIPELINE_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          case ${#PIPELINE_SHA} in
+            40) fmt=sha1 ;;
+            64) fmt=sha256 ;;
+            *) echo "::error::job.workflow_sha has ${#PIPELINE_SHA} characters; expected 40 (sha1) or 64 (sha256)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/pipeline"
+          git init --quiet --object-format="$fmt" "$dir"
+          git -C "$dir" fetch --quiet --depth=1 "${GITHUB_SERVER_URL}/${PIPELINE_REPOSITORY}" "$PIPELINE_SHA"
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          [ "$(git -C "$dir" rev-parse HEAD)" = "$PIPELINE_SHA" ] || { echo "::error::fetched commit is not ${PIPELINE_SHA}"; exit 1; }
+
+      - name: Check out the calling repository
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          CHECKOUT_DEPTH: full
+        run: bash "$RUNNER_TEMP/pipeline/scripts/checkout.sh"
+
+      - name: Merge by fast-forward
+        env:
+          PR: ${{ inputs.pr }}
+          REPO: ${{ github.repository }}
+          REQUIRED_CHECK: ${{ inputs.required-check }}
+          # Must not be the bypass actor's token, so GitHub reports the real merge state.
+          GH_TOKEN: ${{ github.token }}
+        run: bash "$RUNNER_TEMP/pipeline/scripts/promote.sh"

@@ -1,0 +1,4 @@
+# Allowed values for "Risk level".
+low
+medium
+high

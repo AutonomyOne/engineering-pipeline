@@ -1,0 +1,89 @@
+name: Release
+
+# Reusable. Runs semantic-release in the calling repository: tags and GitHub
+# Releases only. Uses the caller's .releaserc / release.config.* if it has one,
+# otherwise release/releaserc.yaml from this repository.
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version.
+        type: string
+        default: "26"
+    secrets:
+      app-id:
+        description: App id of the GitHub App that creates the tag and release.
+        required: true
+      app-private-key:
+        description: Private key of that GitHub App.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+
+      - name: Fetch the pipeline at the called commit
+        env:
+          PIPELINE_REPOSITORY: ${{ job.workflow_repository }}
+          PIPELINE_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          case ${#PIPELINE_SHA} in
+            40) fmt=sha1 ;;
+            64) fmt=sha256 ;;
+            *) echo "::error::job.workflow_sha has ${#PIPELINE_SHA} characters; expected 40 (sha1) or 64 (sha256)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/pipeline"
+          git init --quiet --object-format="$fmt" "$dir"
+          git -C "$dir" fetch --quiet --depth=1 "${GITHUB_SERVER_URL}/${PIPELINE_REPOSITORY}" "$PIPELINE_SHA"
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          [ "$(git -C "$dir" rev-parse HEAD)" = "$PIPELINE_SHA" ] || { echo "::error::fetched commit is not ${PIPELINE_SHA}"; exit 1; }
+
+      - name: Check out the calling repository
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          CHECKOUT_DEPTH: full
+        run: bash "$RUNNER_TEMP/pipeline/scripts/checkout.sh"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+
+      # semantic-release stays at 24.2.6 (see release/package.json): from 24.2.7
+      # a commit tagged on several channels gets the wrong channel note
+      # (semantic-release/semantic-release#4073, still open).
+      - name: Install semantic-release
+        working-directory: ${{ runner.temp }}/pipeline/release
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          # The npm plugin and the npm CLI it bundles come with semantic-release
+          # but are never loaded here; the npm plugin is therefore unavailable.
+          rm -rf node_modules/npm node_modules/@semantic-release/npm
+
+      - name: Semantic Release
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          config=
+          for f in .releaserc .releaserc.json .releaserc.yaml .releaserc.yml .releaserc.js .releaserc.cjs .releaserc.mjs release.config.js release.config.cjs release.config.mjs; do
+            if [ -e "$f" ]; then config="$f"; break; fi
+          done
+          if [ -n "$config" ]; then
+            echo "Using the repository's release configuration: $config"
+          else
+            cp "$RUNNER_TEMP/pipeline/release/releaserc.yaml" .releaserc.yaml
+            echo "Using the default release configuration: release/releaserc.yaml"
+          fi
+          "$RUNNER_TEMP/pipeline/release/node_modules/.bin/semantic-release"

@@ -1,0 +1,27 @@
+name: Check the pull request title
+description: Fails unless the pull request title is a Conventional Commit header.
+inputs:
+  title:
+    description: Title to check. Empty reads it from the pull request event.
+    default: ""
+  types:
+    description: Allowed types separated by |. Empty uses the script default.
+    default: ""
+  max-length:
+    description: Longest allowed title. Empty uses the script default.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check the title
+      shell: bash
+      env:
+        INPUT_TITLE: ${{ inputs.title }}
+        INPUT_TYPES: ${{ inputs.types }}
+        INPUT_MAX_LENGTH: ${{ inputs.max-length }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_TITLE" ]; then export PR_TITLE="$INPUT_TITLE"; fi
+        if [ -n "$INPUT_TYPES" ]; then export PR_TITLE_TYPES="$INPUT_TYPES"; fi
+        if [ -n "$INPUT_MAX_LENGTH" ]; then export PR_TITLE_MAX_LENGTH="$INPUT_MAX_LENGTH"; fi
+        bash "$GITHUB_ACTION_PATH/../../scripts/check-pr-title.sh"

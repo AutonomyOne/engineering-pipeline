@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  ACTIONLINT_VERSION: 1.7.12
+  # sha256 of actionlint_<version>_linux_amd64.tar.gz from the release's checksums file.
+  ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      # actions/checkout cannot check out SHA-256 repositories.
+      - name: Check out (SHA-1 or SHA-256)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case ${#GITHUB_SHA} in
+            40) fmt=sha1 ;;
+            64) fmt=sha256 ;;
+            *) echo "::error::GITHUB_SHA has ${#GITHUB_SHA} characters; expected 40 (sha1) or 64 (sha256)"; exit 1 ;;
+          esac
+          git init --quiet --object-format="$fmt" .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          git config --local "http.${GITHUB_SERVER_URL}/.extraheader" "AUTHORIZATION: basic $auth"
+          git fetch --depth=1 --no-tags origin "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+
+      - name: shellcheck
+        run: shellcheck scripts/*.sh tests/*.sh
+
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          mkdir "$RUNNER_TEMP/actionlint"
+          curl -fsSL -o "$RUNNER_TEMP/actionlint/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint/$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+          # actionlint does not know job.workflow_repository and job.workflow_sha yet.
+          "$RUNNER_TEMP/actionlint/actionlint" -color \
+            -ignore 'property "workflow_repository" is not defined in object type' \
+            -ignore 'property "workflow_sha" is not defined in object type'
+
+      - name: Script tests
+        run: bash tests/run.sh
+
+      - name: Composite action, pr-title
+        uses: ./actions/pr-title
+        with:
+          title: "feat: example"
+
+      - name: Composite action, pr-body-section
+        uses: ./actions/pr-body-section
+        with:
+          section-title: Change Record
+          headings-file: tests/fixtures/headings.txt
+          enum-heading: Risk level
+          enum-values-file: tests/fixtures/risk-levels.txt
+          body-file: tests/fixtures/body-valid.md
+
+  selftest:
+    uses: ./.github/workflows/selftest.yml

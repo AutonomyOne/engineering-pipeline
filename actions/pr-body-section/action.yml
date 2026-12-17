@@ -1,0 +1,37 @@
+name: Check a pull request body section
+description: Fails unless the pull request body has a section with a real value for every required heading.
+inputs:
+  section-title:
+    description: Title of the "## " section to check.
+    required: true
+  headings-file:
+    description: File with one required heading per line. Blank lines and lines starting with # are ignored.
+    required: true
+  enum-heading:
+    description: Heading whose lower-cased value must be one of the values in enum-values-file.
+    default: ""
+  enum-values-file:
+    description: File with one allowed value per line. Required when enum-heading is set.
+    default: ""
+  max-value-length:
+    description: Longest allowed value. Empty uses the script default.
+    default: ""
+  body-file:
+    description: File holding the pull request body. Empty reads it from the pull request event.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check the section
+      shell: bash
+      env:
+        SECTION_TITLE: ${{ inputs.section-title }}
+        HEADINGS_FILE: ${{ inputs.headings-file }}
+        ENUM_HEADING: ${{ inputs.enum-heading }}
+        ENUM_VALUES_FILE: ${{ inputs.enum-values-file }}
+        MAX_VALUE_LENGTH: ${{ inputs.max-value-length }}
+        INPUT_BODY_FILE: ${{ inputs.body-file }}
+      run: |
+        set -euo pipefail
+        if [ -n "$INPUT_BODY_FILE" ]; then export PR_BODY_FILE="$INPUT_BODY_FILE"; fi
+        bash "$GITHUB_ACTION_PATH/../../scripts/check-pr-body-section.sh"

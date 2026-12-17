@@ -1,0 +1,33 @@
+name: Promote trigger
+
+# Reusable. Starts the caller's promote workflow when a staging -> main pull
+# request is approved. Call it from a workflow triggered by
+# pull_request_review (types: [submitted]).
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: File name of the workflow to start, in the caller's repository.
+        type: string
+        default: promote.yml
+
+permissions:
+  actions: write
+
+jobs:
+  main:
+    if: >-
+      github.event.review.state == 'approved' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.ref == 'staging'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Request Promote for the approved staging -> main pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          gh workflow run "$WORKFLOW" --repo "$REPO" --ref main -f pr="$PR"
+          echo "Requested Promote for PR #${PR}"

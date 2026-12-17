@@ -1,0 +1,35 @@
+name: Selftest
+
+# Reusable. Checks that a called workflow can fetch the commit it was called
+# at, then runs one script from it.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch the pipeline at the called commit
+        env:
+          PIPELINE_REPOSITORY: ${{ job.workflow_repository }}
+          PIPELINE_SHA: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          case ${#PIPELINE_SHA} in
+            40) fmt=sha1 ;;
+            64) fmt=sha256 ;;
+            *) echo "::error::job.workflow_sha has ${#PIPELINE_SHA} characters; expected 40 (sha1) or 64 (sha256)"; exit 1 ;;
+          esac
+          dir="$RUNNER_TEMP/pipeline"
+          git init --quiet --object-format="$fmt" "$dir"
+          git -C "$dir" fetch --quiet --depth=1 "${GITHUB_SERVER_URL}/${PIPELINE_REPOSITORY}" "$PIPELINE_SHA"
+          git -C "$dir" checkout --quiet --detach FETCH_HEAD
+          [ "$(git -C "$dir" rev-parse HEAD)" = "$PIPELINE_SHA" ] || { echo "::error::fetched commit is not ${PIPELINE_SHA}"; exit 1; }
+
+      - name: Run a script from the fetched commit
+        env:
+          PR_TITLE: "feat: example"
+        run: bash "$RUNNER_TEMP/pipeline/scripts/check-pr-title.sh"
